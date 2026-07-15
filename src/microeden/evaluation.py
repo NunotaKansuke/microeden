@@ -48,6 +48,8 @@ def classification_metrics(labels: Sequence[int], probabilities: np.ndarray) -> 
         "per_class": per_class,
     }
     try:
+        if set(labels_array.tolist()) != set(range(len(CLASS_NAMES))):
+            raise ValueError("ranking metrics require every class")
         from sklearn.metrics import average_precision_score, roc_auc_score
 
         one_hot = np.eye(len(CLASS_NAMES))[labels_array]
@@ -89,6 +91,39 @@ def batch_prediction_records(batch: IrregularBatch, logits: torch.Tensor) -> lis
             record[f"legacy_{name}"] = legacy.get(name, "")
         records.append(record)
     return records
+
+
+def prediction_slice_metrics(
+    records: Sequence[Mapping[str, Any]], *, short_span_days: float = 200.0
+) -> dict[str, dict[str, Any]]:
+    """Measure performance on short and long observed spans separately."""
+
+    class_indices = {name: index for index, name in enumerate(CLASS_NAMES)}
+    slices: dict[str, list[Mapping[str, Any]]] = {
+        f"observed_span_le_{short_span_days:g}_days": [],
+        f"observed_span_gt_{short_span_days:g}_days": [],
+    }
+    for record in records:
+        span = float(record["observed_span_days"])
+        key = (
+            f"observed_span_le_{short_span_days:g}_days"
+            if span <= short_span_days
+            else f"observed_span_gt_{short_span_days:g}_days"
+        )
+        slices[key].append(record)
+
+    result = {}
+    for name, selected in slices.items():
+        labels = [class_indices[str(record["true_class"])] for record in selected]
+        probabilities = np.asarray(
+            [
+                [float(record[f"probability_{class_name}"]) for class_name in CLASS_NAMES]
+                for record in selected
+            ],
+            dtype=np.float64,
+        ).reshape((-1, len(CLASS_NAMES)))
+        result[name] = classification_metrics(labels, probabilities)
+    return result
 
 
 def write_prediction_csv(records: Iterable[Mapping[str, Any]], path: str | Path) -> None:

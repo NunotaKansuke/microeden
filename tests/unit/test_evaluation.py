@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import json
 
-from microeden.evaluation import compare_with_legacy
+from microeden.evaluation import compare_with_legacy, prediction_slice_metrics
 
 
 def test_comparison_extracts_requested_cohorts(tmp_path):
@@ -50,3 +50,27 @@ def test_comparison_extracts_requested_cohorts(tmp_path):
     summary = json.loads((tmp_path / "comparison" / "comparison_summary.json").read_text())
     assert summary == counts
 
+
+def test_prediction_metrics_are_sliced_by_observed_span():
+    rows = []
+    for object_id, true_class, span in (
+        ("short-m", "microlensing", 100.0),
+        ("short-v", "variable_star", 200.0),
+        ("long-g", "garbage_other", 201.0),
+    ):
+        row = {
+            "object_id": object_id,
+            "true_class": true_class,
+            "observed_span_days": span,
+            "probability_microlensing": 0.05,
+            "probability_variable_star": 0.05,
+            "probability_garbage_other": 0.05,
+        }
+        row[f"probability_{true_class}"] = 0.9
+        rows.append(row)
+
+    metrics = prediction_slice_metrics(rows)
+
+    assert metrics["observed_span_le_200_days"]["count"] == 2
+    assert metrics["observed_span_gt_200_days"]["count"] == 1
+    assert metrics["observed_span_le_200_days"]["accuracy"] == 1.0

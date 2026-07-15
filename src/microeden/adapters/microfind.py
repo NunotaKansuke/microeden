@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import csv
+import gzip
 import json
 import re
 import sqlite3
 from collections.abc import Iterable, Mapping
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -73,6 +75,13 @@ class MicroFindExportConfig:
     live_data_dir: Path = Path("/prime02_1/AlertData/live/data")
     captured_dir: Path = Path("/prime02_1/AlertData/live/labeled_lightcurves")
     window_end: float | None = None
+    labeled_before: float | None = None
+    manual_events_only: bool = False
+    labels: tuple[str, ...] = ("m", "mm", "v", "g", "o")
+    read_workers: int = 16
+    recover_diprod: bool = False
+    diprod_dir: Path = Path("/xion1/rc/DATA/diprod")
+    diprod_workers: int = 4
 
 
 @dataclass(frozen=True)
@@ -91,19 +100,54 @@ def _open_readonly(database: Path) -> sqlite3.Connection:
     return connection
 
 
-def current_label_rows(database: Path) -> list[dict[str, Any]]:
-    connection = _open_readonly(database)
+def current_label_rows(config: MicroFindExportConfig | Path) -> list[dict[str, Any]]:
+    if isinstance(config, Path):
+        config = MicroFindExportConfig(database=config)
+    connection = _open_readonly(config.database)
     try:
-        rows = connection.execute(
-            """
+        if config.manual_events_only:
+            if config.labeled_before is None:
+                raise ValueError("manual event export requires labeled_before")
+            placeholders = ",".join("?" for _ in config.labels)
+            rows = connection.execute(
+                f"""
+                WITH ranked AS (
+                    SELECT e.*,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY run, field, chip, id
+                               ORDER BY labeled_at DESC, event_id DESC
+                           ) AS rank
+                    FROM human_label_events e
+                    WHERE manual = 1 AND labeled_at < ?
+                )
+                SELECT run, field, chip, id, x, y, label,
+                       username, labeled_at, mic, var, gomi, sn, Heff, pe
+                FROM ranked
+                WHERE rank = 1 AND label IN ({placeholders})
+                ORDER BY run, field, chip, id
+                """,
+                (config.labeled_before, *config.labels),
+            ).fetchall()
+        else:
+            conditions = []
+            parameters: list[Any] = []
+            if config.labeled_before is not None:
+                conditions.append("h.labeled_at < ?")
+                parameters.append(config.labeled_before)
+            placeholders = ",".join("?" for _ in config.labels)
+            conditions.append(f"h.label IN ({placeholders})")
+            parameters.extend(config.labels)
+            rows = connection.execute(
+                f"""
             SELECT h.run, h.field, h.chip, h.id, h.x, h.y, h.label,
                    h.username, h.labeled_at, h.mic, h.var, h.gomi,
                    h.sn, h.Heff, h.pe
             FROM human_labels h
-            WHERE h.label IN ('m', 'mm', 'v', 'g', 'o')
+            WHERE {" AND ".join(conditions)}
             ORDER BY h.run, h.field, h.chip, h.id
-            """
-        ).fetchall()
+                """,
+                parameters,
+            ).fetchall()
         return [dict(row) for row in rows]
     finally:
         connection.close()
@@ -127,9 +171,9 @@ def _candidate_paths(row: Mapping[str, Any], config: MicroFindExportConfig) -> l
 def exportable_live_examples(
     config: MicroFindExportConfig,
 ) -> tuple[list[tuple[LightCurveExample, str]], list[ExportIssue]]:
-    examples: list[tuple[LightCurveExample, str]] = []
-    issues: list[ExportIssue] = []
-    for row in current_label_rows(config.database):
+    def load_row(
+        row: Mapping[str, Any],
+    ) -> tuple[tuple[LightCurveExample, str] | None, ExportIssue | None]:
         object_id = microfind_object_id(row)
         source_label = str(row["label"])
         path = next(
@@ -137,15 +181,13 @@ def exportable_live_examples(
             None,
         )
         if path is None:
-            issues.append(ExportIssue(object_id, "light_curve_missing", source_label))
-            continue
+            return None, ExportIssue(object_id, "light_curve_missing", source_label)
         try:
             times, values, errors, bands = load_lightcurve(path)
         except (OSError, ValueError, KeyError) as error:
-            issues.append(
+            return None, (
                 ExportIssue(object_id, f"unreadable:{type(error).__name__}", source_label)
             )
-            continue
         metadata = {
             "source": "microfind_live_label",
             "source_label": source_label,
@@ -163,8 +205,11 @@ def exportable_live_examples(
                 "var": row.get("var"),
                 "gomi": row.get("gomi"),
             },
+            "sn": row.get("sn"),
+            "Heff": row.get("Heff"),
+            "pe": row.get("pe"),
         }
-        examples.append(
+        return (
             (
                 LightCurveExample(
                     object_id=object_id,
@@ -181,9 +226,162 @@ def exportable_live_examples(
                     metadata=metadata,
                 ),
                 source_label,
-            )
+            ),
+            None,
         )
+
+    rows = current_label_rows(config)
+    with ThreadPoolExecutor(max_workers=max(1, config.read_workers)) as executor:
+        results = list(executor.map(load_row, rows))
+    examples = [example for example, _ in results if example is not None]
+    issues = [issue for _, issue in results if issue is not None]
+    if config.recover_diprod and issues:
+        missing_ids = {issue.object_id for issue in issues if issue.reason == "light_curve_missing"}
+        missing_rows = [row for row in rows if microfind_object_id(row) in missing_ids]
+        recovered, recovery_issues = recover_examples_from_diprod(missing_rows, config)
+        examples.extend(recovered)
+        issues = [issue for issue in issues if issue.object_id not in missing_ids]
+        issues.extend(recovery_issues)
     return examples, issues
+
+
+def _parse_diprod_targets(
+    diprod_path: str | Path, target_ids: tuple[int, ...]
+) -> tuple[str, dict[int, np.ndarray], str | None]:
+    """Stream one diprod file and retain only requested object IDs."""
+
+    path = Path(diprod_path)
+    targets = set(target_ids)
+    observations: dict[int, list[list[float]]] = {object_id: [] for object_id in targets}
+    current_time: float | None = None
+    try:
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                parts = line.split()
+                if not parts:
+                    continue
+                if parts[0] == "#":
+                    if len(parts) >= 4:
+                        try:
+                            current_time = float(parts[3])
+                        except ValueError:
+                            current_time = None
+                    continue
+                if current_time is None or len(parts) < 10:
+                    continue
+                try:
+                    object_id = int(parts[0])
+                except ValueError:
+                    continue
+                if object_id not in targets:
+                    continue
+                try:
+                    flux = float(parts[6])
+                    error = float(parts[8]) * float(parts[9])
+                    x = float(parts[1])
+                    y = float(parts[2])
+                except ValueError:
+                    continue
+                if (
+                    not np.isfinite(flux)
+                    or not np.isfinite(error)
+                    or error <= 20.0
+                    or abs(flux / error) >= 100.0
+                ):
+                    continue
+                observations[object_id].append([current_time, flux, error, x, y])
+    except (OSError, EOFError) as error:
+        return str(path), {}, f"{type(error).__name__}:{error}"
+    arrays = {
+        object_id: np.asarray(rows, dtype=np.float64)[
+            np.argsort(np.asarray(rows, dtype=np.float64)[:, 0], kind="stable")
+        ]
+        for object_id, rows in observations.items()
+        if rows
+    }
+    return str(path), arrays, None
+
+
+def recover_examples_from_diprod(
+    rows: list[Mapping[str, Any]],
+    config: MicroFindExportConfig,
+) -> tuple[list[tuple[LightCurveExample, str]], list[ExportIssue]]:
+    grouped: dict[tuple[str, int, int], list[Mapping[str, Any]]] = {}
+    for row in rows:
+        key = (str(row["run"]), int(row["field"]), int(row["chip"]))
+        grouped.setdefault(key, []).append(row)
+    tasks = {}
+    recovered: list[tuple[LightCurveExample, str]] = []
+    issues: list[ExportIssue] = []
+    with ProcessPoolExecutor(max_workers=max(1, config.diprod_workers)) as executor:
+        for key, group_rows in grouped.items():
+            run, field, chip = key
+            path = config.diprod_dir / f"{run}-GB{field}-H-{chip}.qp.dat.gz"
+            future = executor.submit(
+                _parse_diprod_targets,
+                path,
+                tuple(sorted({int(row["id"]) for row in group_rows})),
+            )
+            tasks[future] = (path, group_rows)
+        completed = 0
+        for future in as_completed(tasks):
+            path, group_rows = tasks[future]
+            _, arrays, group_error = future.result()
+            for row in group_rows:
+                object_id = microfind_object_id(row)
+                source_label = str(row["label"])
+                data = arrays.get(int(row["id"]))
+                if data is None:
+                    reason = "diprod_unreadable" if group_error else "object_not_found_in_diprod"
+                    issues.append(ExportIssue(object_id, reason, source_label))
+                    continue
+                metadata = {
+                    "source": "microfind_diprod_recovery",
+                    "source_label": source_label,
+                    "source_path": str(path),
+                    "run": str(row["run"]),
+                    "field": int(row["field"]),
+                    "chip": int(row["chip"]),
+                    "id": int(row["id"]),
+                    "x": int(float(row["x"])),
+                    "y": int(float(row["y"])),
+                    "username": row.get("username"),
+                    "labeled_at": row.get("labeled_at"),
+                    "legacy_probabilities": {
+                        "mic": row.get("mic"),
+                        "var": row.get("var"),
+                        "gomi": row.get("gomi"),
+                    },
+                    "sn": row.get("sn"),
+                    "Heff": row.get("Heff"),
+                    "pe": row.get("pe"),
+                }
+                recovered.append(
+                    (
+                        LightCurveExample(
+                            object_id=object_id,
+                            times=data[:, 0],
+                            values=data[:, 1],
+                            errors=data[:, 2],
+                            label=map_microfind_label(source_label),
+                            window_end=(
+                                float(config.window_end)
+                                if config.window_end is not None
+                                else float(np.max(data[:, 0]))
+                            ),
+                            metadata=metadata,
+                        ),
+                        source_label,
+                    )
+                )
+            completed += 1
+            if completed % 25 == 0 or completed == len(tasks):
+                print(
+                    f"diprod recovery: {completed}/{len(tasks)} groups, "
+                    f"objects={len(recovered)} issues={len(issues)}",
+                    flush=True,
+                )
+    return recovered, issues
 
 
 def build_npy_index(roots: Iterable[str | Path]) -> dict[tuple[str, int, int, int], Path]:

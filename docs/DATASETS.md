@@ -20,17 +20,28 @@ MicroEden snapshots therefore preserve one compressed file per object with:
 `dataset.json` checksums the manifest and records label counts and source
 provenance. A finalized snapshot is immutable.
 
-## MicroFind label mapping
+## Versioned MicroFind label policy
+
+Label semantics changed when image-quality review was introduced in July 2026.
+Training exports must therefore declare a cutoff and a label policy; labels from
+opposite sides of that boundary must not be pooled.
+
+The first observed-only experiment uses the latest **manual** label event for
+each object strictly before `2026-07-01 00:00 Africa/Johannesburg`:
 
 | MicroFind label | MicroEden class |
 | --- | --- |
 | `m`, `mm` | `microlensing` |
 | `v` | `variable_star` |
-| `g`, `o` | `garbage_other` |
-| `u` | excluded |
+| `g` | `garbage_other` |
+| `o`, `u`, every other label | excluded |
 
 The original label is retained. In particular, `mm` can later be excluded or
 treated as weak supervision without reconstructing the export.
+
+After the cutoff, `g` means that the image itself is bad and the former broad
+`gomi` meaning moved to `other`. That newer taxonomy requires a separate
+dataset contract and is not silently remapped by this experiment.
 
 ## Live capture
 
@@ -46,14 +57,28 @@ must be restarted through its normal deployment procedure before this new code
 becomes active. Existing labels are exported from any still-available live
 arrays; missing objects are listed in `export_issues.json`.
 
-## Current labels
+## Pre-July 2026 training snapshot
 
 ```bash
-microeden-export-microfind artifacts/datasets/live-20260715
+microeden-export-microfind artifacts/datasets/pre-2026-07-manual-v2 \
+  --labeled-before 2026-07-01 \
+  --timezone Africa/Johannesburg \
+  --manual-events-only \
+  --labels m mm v g \
+  --recover-diprod
 ```
 
-The adapter opens SQLite read-only and queries only `human_labels`. It avoids a
-large unindexed join against the operational `lightcurves` table.
+The adapter opens SQLite read-only. It selects the latest eligible manual event
+before the cutoff, then obtains raw observations from live arrays or performs a
+targeted streaming recovery from historical `diprod` files. Recovery never
+turns the legacy 200-point GP/grid arrays into observed data.
+
+The exporter performs exact and conservative near-duplicate detection. Similar
+curves may have different point counts: candidate matching aligns only their
+overlapping observed interval for the duplicate audit. It does not create model
+inputs. A duplicate group with conflicting labels is excluded; otherwise the
+best finite representative is retained. The stable `group_id` also prevents a
+group from crossing train, validation, and test splits.
 
 ## Historical labels
 
@@ -71,4 +96,3 @@ rather than silently dropped.
 
 Raw datasets and snapshots are excluded from Git. Before production training,
 select an immutable artifact backend and register snapshot checksums there.
-

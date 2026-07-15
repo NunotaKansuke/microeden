@@ -21,7 +21,12 @@ from torch.utils.data import DataLoader
 from .augmentation import AugmentationConfig
 from .contracts import CLASS_NAMES, LightCurveExample, PreprocessingConfig
 from .data import IrregularLightCurveDataset, collate_irregular_batch
-from .evaluation import batch_prediction_records, classification_metrics, write_prediction_csv
+from .evaluation import (
+    batch_prediction_records,
+    classification_metrics,
+    prediction_slice_metrics,
+    write_prediction_csv,
+)
 from .models import create_model
 from .preprocessing import IrregularSequencePreprocessor
 from .snapshot import DatasetSnapshot, sha256_file
@@ -219,13 +224,15 @@ def train_release(
         "cpu" if config.device == "auto" else config.device
     )
     model = create_model(config.model_type, config.model).to(device)
-    criterion = nn.CrossEntropyLoss(weight=_class_weights(examples, splits["train"]).to(device))
+    class_weights = _class_weights(examples, splits["train"])
+    criterion = nn.CrossEntropyLoss(weight=class_weights.to(device))
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
     )
 
     history = []
     best_score = -float("inf")
+    best_epoch = 0
     best_state = None
     stale_epochs = 0
     for epoch in range(1, config.epochs + 1):
@@ -254,6 +261,7 @@ def train_release(
         score = validation_metrics["balanced_accuracy"]
         if score is not None and score > best_score:
             best_score = float(score)
+            best_epoch = epoch
             best_state = copy.deepcopy(
                 {key: value.detach().cpu() for key, value in model.state_dict().items()}
             )
@@ -285,9 +293,20 @@ def train_release(
         checkpoint_path,
     )
     metrics = {
+        "best_epoch": best_epoch,
         "best_validation_balanced_accuracy": best_score,
+        "class_weights": {
+            CLASS_NAMES[index]: float(value) for index, value in enumerate(class_weights)
+        },
+        "split_class_counts": {
+            split: dict(
+                Counter(CLASS_NAMES[int(examples[index].label)] for index in indices)
+            )
+            for split, indices in splits.items()
+        },
         "validation": validation_metrics,
         "test": test_metrics,
+        "test_slices": prediction_slice_metrics(test_records),
         "history": history,
     }
     (output_dir / "metrics.json").write_text(
