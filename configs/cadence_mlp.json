@@ -1,0 +1,28 @@
+{
+  "model_type": "cadence_mlp",
+  "model": {
+    "input_channels": 9,
+    "hidden_channels": 64,
+    "num_classes": 3,
+    "dropout": 0.2
+  },
+  "preprocessing": {
+    "window_days": 700.0,
+    "minimum_observations": 8,
+    "include_cadence_features": true,
+    "include_area_features": false
+  },
+  "augmentation": {
+    "enabled": false
+  },
+  "seed": 20260715,
+  "epochs": 30,
+  "batch_size": 64,
+  "learning_rate": 0.001,
+  "weight_decay": 0.0001,
+  "patience": 6,
+  "train_fraction": 0.7,
+  "validation_fraction": 0.15,
+  "num_workers": 0,
+  "device": "auto"
+}

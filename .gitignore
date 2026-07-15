@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Editors and notebooks
+.idea/
+.vscode/
+.ipynb_checkpoints/
+*~
+*.swp
+
+# Secrets and machine-local configuration
+.env
+.env.*
+!.env.example
+
+# ML data, runs, and binary artifacts. Release metadata belongs in Git; the
+# selected artifact backend will own immutable weights and datasets.
+/data/
+/artifacts/
+/runs/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.npz
+
+# Runtime output
+*.log
+*.pid
+*.sqlite
+*.sqlite3
+
