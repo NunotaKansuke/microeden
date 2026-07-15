@@ -36,3 +36,21 @@ def test_snapshot_rejects_duplicate_object_ids(tmp_path, make_example):
     else:
         raise AssertionError("duplicate object ID was accepted")
 
+
+def test_snapshot_supports_task_defined_class_names(tmp_path, make_example):
+    root = tmp_path / "snapshot"
+    writer = DatasetSnapshotWriter(
+        root, class_names=("rising", "post_peak", "variable", "garbage")
+    )
+    writer.add(make_example(object_id="phase", label=3), source_label="g")
+    writer.finalize()
+
+    snapshot = DatasetSnapshot(root)
+
+    assert snapshot.descriptor["classes"] == [
+        "rising",
+        "post_peak",
+        "variable",
+        "garbage",
+    ]
+    assert snapshot.records[0]["class_name"] == "garbage"

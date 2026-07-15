@@ -42,7 +42,8 @@ def predict_snapshot(
     batch_size: int = 64,
     device: str | torch.device = "cpu",
 ) -> list[dict[str, Any]]:
-    model, preprocessor, _ = load_release(release_dir, device)
+    model, preprocessor, checkpoint = load_release(release_dir, device)
+    class_names = tuple(checkpoint["classes"])
     examples = list(DatasetSnapshot(snapshot_path))
     dataset = IrregularLightCurveDataset(examples, preprocessor, split="inference")
     loader = DataLoader(
@@ -55,6 +56,5 @@ def predict_snapshot(
     with torch.no_grad():
         for batch in loader:
             batch = batch.to(device)
-            records.extend(batch_prediction_records(batch, model(batch)))
+            records.extend(batch_prediction_records(batch, model(batch), class_names))
     return records
-

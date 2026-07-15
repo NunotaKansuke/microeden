@@ -3,7 +3,13 @@ from __future__ import annotations
 import csv
 import json
 
-from microeden.evaluation import compare_with_legacy, prediction_slice_metrics
+import numpy as np
+
+from microeden.evaluation import (
+    classification_metrics,
+    compare_with_legacy,
+    prediction_slice_metrics,
+)
 
 
 def test_comparison_extracts_requested_cohorts(tmp_path):
@@ -74,3 +80,14 @@ def test_prediction_metrics_are_sliced_by_observed_span():
     assert metrics["observed_span_le_200_days"]["count"] == 2
     assert metrics["observed_span_gt_200_days"]["count"] == 1
     assert metrics["observed_span_le_200_days"]["accuracy"] == 1.0
+
+
+def test_metrics_accept_task_defined_classes():
+    metrics = classification_metrics(
+        [0, 1, 2, 3],
+        np.eye(4),
+        ("rise", "post", "variable", "garbage"),
+    )
+
+    assert metrics["accuracy"] == 1.0
+    assert set(metrics["per_class"]) == {"rise", "post", "variable", "garbage"}

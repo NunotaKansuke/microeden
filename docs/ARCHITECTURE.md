@@ -27,6 +27,12 @@ adapter or application responsibilities.
 
 - `contracts.py`: versioned inputs, predictions, label taxonomies, and checkpoint
   metadata.
+- `tasks.py`: mappings from arbitrary source labels to output groups and named
+  probability aggregates.
+- `causal_views.py`: leakage-safe historical cutoffs and conditional phase
+  targets.
+- `periodicity.py`: observed-only Lomb--Scargle features and an opt-in strict
+  routing gate.
 - `preprocessing.py`: deterministic transformations shared by training and
   inference.
 - `models/`: irregular GRU, Neural CDE, and cadence-only classifiers.
@@ -52,6 +58,25 @@ For each component migrated from MicroFind:
 
 No operational file should be moved merely to make this package appear
 complete.
+
+## Task-defined classification
+
+Model output count and snapshot class names are not fixed to PRIME's three
+labels. A `TaskSpec` defines named output groups, the source labels belonging to
+each group, and probability aggregates. Snapshot, training, evaluation,
+checkpoint, and inference contracts carry those names through end to end.
+
+The PRIME causal dataset uses a three-class object target plus a conditional
+microlensing phase target. A four-class joint alternative is also declared:
+
+```text
+microlensing_rising + microlensing_post_peak -> microlensing
+variable_star
+garbage_other
+```
+
+The multi-head target is preferred because uncertain peak estimates can still
+train the human object label while masking only phase loss.
 
 ## Implemented first vertical slice
 

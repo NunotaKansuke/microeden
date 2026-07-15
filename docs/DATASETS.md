@@ -80,6 +80,20 @@ inputs. A duplicate group with conflicting labels is excluded; otherwise the
 best finite representative is retained. The stable `group_id` also prevents a
 group from crossing train, validation, and test splits.
 
+Create the finalized causal-prefix training artifact without changing the raw
+parent snapshot:
+
+```bash
+microeden-build-causal-views \
+  artifacts/datasets/pre-2026-07-manual-v2 \
+  artifacts/datasets/pre-2026-07-causal-v1
+```
+
+Each derived record ends on a real observation and contains no later row.
+Microlensing records carry conditional rising/post-peak targets when the robust
+peak proxy passes QA; uncertain phase is masked without discarding the human
+object label. Periodicity is calculated independently on each prefix.
+
 ## Historical labels
 
 Legacy label CSV files can be rejoined to pre-extracted raw `.npy` files:

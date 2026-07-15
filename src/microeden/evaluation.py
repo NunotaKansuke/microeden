@@ -16,18 +16,25 @@ from .contracts import CLASS_NAMES
 from .data import IrregularBatch
 
 
-def classification_metrics(labels: Sequence[int], probabilities: np.ndarray) -> dict[str, Any]:
+def classification_metrics(
+    labels: Sequence[int],
+    probabilities: np.ndarray,
+    class_names: Sequence[str] = CLASS_NAMES,
+) -> dict[str, Any]:
+    class_names = tuple(class_names)
     labels_array = np.asarray(labels, dtype=np.int64)
     probabilities = np.asarray(probabilities, dtype=np.float64)
-    if probabilities.ndim != 2 or probabilities.shape[1] != len(CLASS_NAMES):
-        raise ValueError("probabilities must have shape [objects, 3]")
+    if probabilities.ndim != 2 or probabilities.shape[1] != len(class_names):
+        raise ValueError(
+            f"probabilities must have shape [objects, {len(class_names)}]"
+        )
     predictions = probabilities.argmax(axis=1)
-    confusion = np.zeros((len(CLASS_NAMES), len(CLASS_NAMES)), dtype=np.int64)
+    confusion = np.zeros((len(class_names), len(class_names)), dtype=np.int64)
     for target, prediction in zip(labels_array, predictions, strict=True):
         confusion[int(target), int(prediction)] += 1
     per_class = {}
     recalls = []
-    for index, name in enumerate(CLASS_NAMES):
+    for index, name in enumerate(class_names):
         true_positive = int(confusion[index, index])
         support = int(confusion[index].sum())
         predicted_count = int(confusion[:, index].sum())
@@ -48,11 +55,11 @@ def classification_metrics(labels: Sequence[int], probabilities: np.ndarray) -> 
         "per_class": per_class,
     }
     try:
-        if set(labels_array.tolist()) != set(range(len(CLASS_NAMES))):
+        if set(labels_array.tolist()) != set(range(len(class_names))):
             raise ValueError("ranking metrics require every class")
         from sklearn.metrics import average_precision_score, roc_auc_score
 
-        one_hot = np.eye(len(CLASS_NAMES))[labels_array]
+        one_hot = np.eye(len(class_names))[labels_array]
         metrics["macro_roc_auc_ovr"] = float(
             roc_auc_score(one_hot, probabilities, average="macro", multi_class="ovr")
         )
@@ -65,7 +72,14 @@ def classification_metrics(labels: Sequence[int], probabilities: np.ndarray) -> 
     return metrics
 
 
-def batch_prediction_records(batch: IrregularBatch, logits: torch.Tensor) -> list[dict[str, Any]]:
+def batch_prediction_records(
+    batch: IrregularBatch,
+    logits: torch.Tensor,
+    class_names: Sequence[str] = CLASS_NAMES,
+) -> list[dict[str, Any]]:
+    class_names = tuple(class_names)
+    if logits.shape[-1] != len(class_names):
+        raise ValueError("logit count does not match configured classes")
     probabilities = torch.softmax(logits.detach(), dim=-1).cpu().numpy()
     records = []
     for index, object_id in enumerate(batch.object_ids):
@@ -74,12 +88,12 @@ def batch_prediction_records(batch: IrregularBatch, logits: torch.Tensor) -> lis
         record = {
             "object_id": object_id,
             "true_class": (
-                "" if int(batch.labels[index]) < 0 else CLASS_NAMES[int(batch.labels[index])]
+                "" if int(batch.labels[index]) < 0 else class_names[int(batch.labels[index])]
             ),
-            "predicted_class": CLASS_NAMES[prediction],
+            "predicted_class": class_names[prediction],
             **{
                 f"probability_{name}": float(probabilities[index, class_index])
-                for class_index, name in enumerate(CLASS_NAMES)
+                for class_index, name in enumerate(class_names)
             },
             "observed_span_days": float(metadata.get("observed_span_days", np.nan)),
             "observation_count": int(metadata.get("observation_count", batch.lengths[index])),
@@ -94,11 +108,15 @@ def batch_prediction_records(batch: IrregularBatch, logits: torch.Tensor) -> lis
 
 
 def prediction_slice_metrics(
-    records: Sequence[Mapping[str, Any]], *, short_span_days: float = 200.0
+    records: Sequence[Mapping[str, Any]],
+    *,
+    short_span_days: float = 200.0,
+    class_names: Sequence[str] = CLASS_NAMES,
 ) -> dict[str, dict[str, Any]]:
     """Measure performance on short and long observed spans separately."""
 
-    class_indices = {name: index for index, name in enumerate(CLASS_NAMES)}
+    class_names = tuple(class_names)
+    class_indices = {name: index for index, name in enumerate(class_names)}
     slices: dict[str, list[Mapping[str, Any]]] = {
         f"observed_span_le_{short_span_days:g}_days": [],
         f"observed_span_gt_{short_span_days:g}_days": [],
@@ -117,12 +135,12 @@ def prediction_slice_metrics(
         labels = [class_indices[str(record["true_class"])] for record in selected]
         probabilities = np.asarray(
             [
-                [float(record[f"probability_{class_name}"]) for class_name in CLASS_NAMES]
+                [float(record[f"probability_{class_name}"]) for class_name in class_names]
                 for record in selected
             ],
             dtype=np.float64,
-        ).reshape((-1, len(CLASS_NAMES)))
-        result[name] = classification_metrics(labels, probabilities)
+        ).reshape((-1, len(class_names)))
+        result[name] = classification_metrics(labels, probabilities, class_names)
     return result
 
 

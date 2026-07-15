@@ -23,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+  "astropy>=6.0",
   "pytest>=8",
   "ruff>=0.5",
 ]
@@ -32,9 +33,13 @@ cde = [
 train = [
   "scikit-learn>=1.4",
 ]
+periodic = [
+  "astropy>=6.0",
+]
 
 [project.scripts]
 microeden-export-microfind = "microeden.cli.export_microfind:main"
+microeden-build-causal-views = "microeden.cli.build_causal_views:main"
 microeden-train = "microeden.cli.train:main"
 microeden-predict = "microeden.cli.predict:main"
 microeden-compare = "microeden.cli.compare:main"

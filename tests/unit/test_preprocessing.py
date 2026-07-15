@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from microeden.contracts import LightCurveExample, PreprocessingConfig
+from microeden.periodicity import PERIODICITY_FEATURE_NAMES
 from microeden.preprocessing import IrregularSequencePreprocessor, compute_area_features
 
 
@@ -81,3 +82,23 @@ def test_area_excludes_large_gap():
 
     assert np.isclose(features[0], 2.0 / 700.0)
 
+
+def test_stored_periodicity_features_can_be_added_to_global_features(make_example):
+    raw = make_example(count=20)
+    features = tuple(np.linspace(0.1, 0.7, len(PERIODICITY_FEATURE_NAMES)))
+    raw = LightCurveExample(
+        object_id=raw.object_id,
+        times=raw.times,
+        values=raw.values,
+        errors=raw.errors,
+        label=raw.label,
+        window_end=raw.window_end,
+        metadata={"periodicity": {"features": features}},
+    )
+
+    prepared = IrregularSequencePreprocessor(
+        PreprocessingConfig(include_periodicity_features=True)
+    )(raw)
+
+    assert prepared.global_feature_names[-7:] == PERIODICITY_FEATURE_NAMES
+    np.testing.assert_allclose(prepared.global_features[-7:], features)

@@ -74,8 +74,8 @@ class LightCurveExample:
             raise ValueError("errors must have the same length as times")
         if self.band_ids is not None and len(np.asarray(self.band_ids)) != len(times):
             raise ValueError("band_ids must have the same length as times")
-        if self.label is not None and int(self.label) not in range(len(CLASS_NAMES)):
-            raise ValueError(f"label must be in [0, {len(CLASS_NAMES) - 1}]")
+        if self.label is not None and int(self.label) < 0:
+            raise ValueError("label must be non-negative")
 
 
 @dataclass(frozen=True)
@@ -90,6 +90,7 @@ class PreprocessingConfig:
     large_gap_days: float = 100.0
     include_cadence_features: bool = True
     include_area_features: bool = False
+    include_periodicity_features: bool = False
     area_max_gap_days: float = 100.0
     peak_area_window_days: float = 30.0
 
@@ -112,4 +113,3 @@ class PreparedSequence:
     @property
     def length(self) -> int:
         return int(self.observations.shape[0])
-

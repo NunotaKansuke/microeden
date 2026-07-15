@@ -71,7 +71,9 @@ def stratified_split_indices(
     train_fraction: float,
     validation_fraction: float,
     seed: int,
+    class_names: Sequence[str] = CLASS_NAMES,
 ) -> dict[str, list[int]]:
+    class_names = tuple(class_names)
     if train_fraction <= 0 or validation_fraction <= 0:
         raise ValueError("train and validation fractions must be positive")
     if train_fraction + validation_fraction >= 1:
@@ -83,7 +85,7 @@ def stratified_split_indices(
         group_id = str(example.metadata.get("group_id", example.object_id))
         grouped.setdefault(group_id, []).append(index)
     by_label: dict[int, list[tuple[str, list[int]]]] = {
-        index: [] for index in range(len(CLASS_NAMES))
+        index: [] for index in range(len(class_names))
     }
     for group_id, indices in grouped.items():
         labels = {int(examples[index].label) for index in indices}
@@ -94,7 +96,7 @@ def stratified_split_indices(
     result = {"train": [], "validation": [], "test": []}
     for label, groups in by_label.items():
         if len(groups) < 3:
-            raise ValueError(f"class {CLASS_NAMES[label]} requires at least 3 groups")
+            raise ValueError(f"class {class_names[label]} requires at least 3 groups")
         shuffled = [groups[index] for index in rng.permutation(len(groups))]
         validation_count = max(1, int(round(len(groups) * validation_fraction)))
         test_fraction = 1.0 - train_fraction - validation_fraction
@@ -143,11 +145,21 @@ def _loader(
     return dataset, loader
 
 
-def _class_weights(examples: Sequence[LightCurveExample], indices: Sequence[int]) -> torch.Tensor:
-    counts = Counter(int(examples[index].label) for index in indices)
+def _class_weights(
+    examples: Sequence[LightCurveExample], indices: Sequence[int], num_classes: int
+) -> torch.Tensor:
+    group_labels: dict[str, int] = {}
+    for index in indices:
+        example = examples[index]
+        group_id = str(example.metadata.get("group_id", example.object_id))
+        label = int(example.label)
+        previous = group_labels.setdefault(group_id, label)
+        if previous != label:
+            raise ValueError(f"group has conflicting class labels: {group_id}")
+    counts = Counter(group_labels.values())
     total = sum(counts.values())
     return torch.as_tensor(
-        [total / (len(CLASS_NAMES) * counts[index]) for index in range(len(CLASS_NAMES))],
+        [total / (num_classes * counts[index]) for index in range(num_classes)],
         dtype=torch.float32,
     )
 
@@ -156,6 +168,7 @@ def evaluate_model(
     model: nn.Module,
     loader: DataLoader,
     device: torch.device,
+    class_names: Sequence[str] = CLASS_NAMES,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     model.eval()
     labels: list[int] = []
@@ -167,12 +180,15 @@ def evaluate_model(
             logits = model(batch)
             probabilities.extend(torch.softmax(logits, dim=-1).cpu().numpy())
             labels.extend(batch.labels.cpu().tolist())
-            records.extend(batch_prediction_records(batch, logits))
-    return classification_metrics(labels, np.asarray(probabilities)), records
+            records.extend(batch_prediction_records(batch, logits, class_names))
+    return classification_metrics(labels, np.asarray(probabilities), class_names), records
 
 
 def _write_split_manifest(
-    path: Path, examples: Sequence[LightCurveExample], splits: Mapping[str, Sequence[int]]
+    path: Path,
+    examples: Sequence[LightCurveExample],
+    splits: Mapping[str, Sequence[int]],
+    class_names: Sequence[str] = CLASS_NAMES,
 ) -> None:
     with path.open("w", encoding="utf-8") as handle:
         for split, indices in splits.items():
@@ -182,7 +198,7 @@ def _write_split_manifest(
                     "split": split,
                     "object_id": example.object_id,
                     "label": int(example.label),
-                    "class_name": CLASS_NAMES[int(example.label)],
+                    "class_name": class_names[int(example.label)],
                     "group_id": str(example.metadata.get("group_id", example.object_id)),
                 }
                 handle.write(json.dumps(record, sort_keys=True) + "\n")
@@ -199,15 +215,17 @@ def train_release(
     output_dir.mkdir(parents=True, exist_ok=True)
     set_reproducible_seed(config.seed)
     snapshot = DatasetSnapshot(snapshot_path, verify_checksums=True)
+    class_names = tuple(snapshot.descriptor["classes"])
     examples = list(snapshot)
     splits = stratified_split_indices(
         examples,
         train_fraction=config.train_fraction,
         validation_fraction=config.validation_fraction,
         seed=config.seed,
+        class_names=class_names,
     )
     split_path = output_dir / "split_manifest.jsonl"
-    _write_split_manifest(split_path, examples, splits)
+    _write_split_manifest(split_path, examples, splits, class_names)
 
     preprocessing_config = PreprocessingConfig(**dict(config.preprocessing))
     preprocessor = IrregularSequencePreprocessor(preprocessing_config)
@@ -223,9 +241,15 @@ def train_release(
         "cuda" if config.device == "auto" and torch.cuda.is_available() else
         "cpu" if config.device == "auto" else config.device
     )
-    model = create_model(config.model_type, config.model).to(device)
-    class_weights = _class_weights(examples, splits["train"])
-    criterion = nn.CrossEntropyLoss(weight=class_weights.to(device))
+    model_config = dict(config.model)
+    configured_classes = int(model_config.setdefault("num_classes", len(class_names)))
+    if configured_classes != len(class_names):
+        raise ValueError(
+            f"model has {configured_classes} outputs but dataset has {len(class_names)} classes"
+        )
+    model = create_model(config.model_type, model_config).to(device)
+    class_weights = _class_weights(examples, splits["train"], len(class_names))
+    criterion = nn.CrossEntropyLoss(weight=class_weights.to(device), reduction="none")
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
     )
@@ -244,13 +268,21 @@ def train_release(
             batch = batch.to(device)
             optimizer.zero_grad(set_to_none=True)
             logits = model(batch)
-            loss = criterion(logits, batch.labels)
+            per_view_loss = criterion(logits, batch.labels)
+            training_weights = torch.as_tensor(
+                [float(item.get("parent_training_weight", 1.0)) for item in batch.metadata],
+                dtype=per_view_loss.dtype,
+                device=device,
+            )
+            loss = torch.sum(per_view_loss * training_weights) / torch.sum(training_weights)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=5.0)
             optimizer.step()
             loss_sum += float(loss.item()) * len(batch.labels)
             count += len(batch.labels)
-        validation_metrics, _ = evaluate_model(model, validation_loader, device)
+        validation_metrics, _ = evaluate_model(
+            model, validation_loader, device, class_names
+        )
         result = {
             "epoch": epoch,
             "train_loss": loss_sum / max(count, 1),
@@ -274,8 +306,10 @@ def train_release(
         raise RuntimeError("training did not produce a valid validation score")
     model.load_state_dict(best_state)
     model.to(device)
-    validation_metrics, validation_records = evaluate_model(model, validation_loader, device)
-    test_metrics, test_records = evaluate_model(model, test_loader, device)
+    validation_metrics, validation_records = evaluate_model(
+        model, validation_loader, device, class_names
+    )
+    test_metrics, test_records = evaluate_model(model, test_loader, device, class_names)
     write_prediction_csv(validation_records, output_dir / "validation_predictions.csv")
     write_prediction_csv(test_records, output_dir / "test_predictions.csv")
 
@@ -284,9 +318,9 @@ def train_release(
         {
             "schema_version": MODEL_RELEASE_SCHEMA,
             "model_type": config.model_type,
-            "model_config": dict(config.model),
+            "model_config": model_config,
             "preprocessing_config": asdict(preprocessing_config),
-            "classes": CLASS_NAMES,
+            "classes": class_names,
             "state_dict": best_state,
             "created_at_unix": time.time(),
         },
@@ -296,17 +330,26 @@ def train_release(
         "best_epoch": best_epoch,
         "best_validation_balanced_accuracy": best_score,
         "class_weights": {
-            CLASS_NAMES[index]: float(value) for index, value in enumerate(class_weights)
+            class_names[index]: float(value) for index, value in enumerate(class_weights)
         },
         "split_class_counts": {
             split: dict(
-                Counter(CLASS_NAMES[int(examples[index].label)] for index in indices)
+                Counter(class_names[int(examples[index].label)] for index in indices)
+            )
+            for split, indices in splits.items()
+        },
+        "split_parent_counts": {
+            split: len(
+                {
+                    str(examples[index].metadata.get("group_id", examples[index].object_id))
+                    for index in indices
+                }
             )
             for split, indices in splits.items()
         },
         "validation": validation_metrics,
         "test": test_metrics,
-        "test_slices": prediction_slice_metrics(test_records),
+        "test_slices": prediction_slice_metrics(test_records, class_names=class_names),
         "history": history,
     }
     (output_dir / "metrics.json").write_text(
@@ -342,7 +385,7 @@ def train_release(
         "model_type": config.model_type,
         "snapshot": str(Path(snapshot_path).resolve()),
         "snapshot_manifest_sha256": snapshot.descriptor["manifest_sha256"],
-        "classes": list(CLASS_NAMES),
+        "classes": list(class_names),
         "checksums": "checksums.json",
     }
     release_path = output_dir / "release.json"

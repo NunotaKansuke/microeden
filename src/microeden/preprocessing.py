@@ -15,6 +15,7 @@ from .contracts import (
     PreparedSequence,
     PreprocessingConfig,
 )
+from .periodicity import PERIODICITY_FEATURE_NAMES, PeriodicityConfig, analyze_periodicity
 
 
 class FluxNormalizer(Protocol):
@@ -255,6 +256,7 @@ class IrregularSequencePreprocessor:
         if not np.isfinite(observations).all():
             raise RuntimeError(f"{example.object_id}: preprocessing produced non-finite values")
 
+        metadata = dict(example.metadata)
         globals_: list[np.ndarray] = []
         global_names: list[str] = []
         if config.include_cadence_features:
@@ -263,12 +265,24 @@ class IrregularSequencePreprocessor:
         if config.include_area_features:
             globals_.append(compute_area_features(times, normalized_flux, config))
             global_names.extend(AREA_FEATURE_NAMES)
+        if config.include_periodicity_features:
+            stored_periodicity = metadata.get("periodicity")
+            if stored_periodicity is None:
+                stored_periodicity = analyze_periodicity(
+                    times, values, errors, PeriodicityConfig()
+                ).as_metadata()
+            periodicity_features = np.asarray(
+                stored_periodicity["features"], dtype=np.float32
+            )
+            if len(periodicity_features) != len(PERIODICITY_FEATURE_NAMES):
+                raise ValueError(f"{example.object_id}: invalid periodicity feature count")
+            globals_.append(periodicity_features)
+            global_names.extend(PERIODICITY_FEATURE_NAMES)
         global_features = (
             np.concatenate(globals_).astype(np.float32)
             if globals_
             else np.empty(0, dtype=np.float32)
         )
-        metadata = dict(example.metadata)
         metadata.update(
             {
                 "flux_center": center,

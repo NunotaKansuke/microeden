@@ -1,0 +1,9 @@
+{
+  "name": "prime_pre_2026_07_object_v1",
+  "groups": [
+    {"name": "microlensing", "source_labels": ["m", "mm"]},
+    {"name": "variable_star", "source_labels": ["v"]},
+    {"name": "garbage_other", "source_labels": ["g"]}
+  ],
+  "probability_aggregates": {}
+}

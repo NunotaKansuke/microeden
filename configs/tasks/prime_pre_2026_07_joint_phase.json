@@ -1,0 +1,12 @@
+{
+  "name": "prime_pre_2026_07_joint_phase_v1",
+  "groups": [
+    {"name": "microlensing_rising", "source_labels": ["microlensing_rising"]},
+    {"name": "microlensing_post_peak", "source_labels": ["microlensing_post_peak"]},
+    {"name": "variable_star", "source_labels": ["variable_star"]},
+    {"name": "garbage_other", "source_labels": ["garbage_other"]}
+  ],
+  "probability_aggregates": {
+    "microlensing": ["microlensing_rising", "microlensing_post_peak"]
+  }
+}

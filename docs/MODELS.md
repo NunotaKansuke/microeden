@@ -34,12 +34,23 @@ Optional area features use trapezoids between observed neighbors. Intervals
 larger than the configured threshold are excluded. No spline or GP value is
 used to bridge a gap.
 
+Optional periodicity features are computed by Lomb--Scargle directly on the
+observed timestamps. They include period, power, false-alarm probability, phase
+coverage, observed cycle count, folded variance reduction, and proximity to
+half/one/two-day aliases. For causal views these values are calculated from the
+prefix only.
+
+Periodicity is not a hard rejection by default. The optional gate requires all
+configured confidence, coverage, repeat-cycle, folded-consistency, and alias
+conditions. This gate is a survey policy outside the neural classifier; the
+same periodicity output can instead be passed as global model features.
+
 ## Irregular-time GRU
 
 `IrregularGRUClassifier` receives padded batches but uses
 `pack_padded_sequence`; padding does not update the hidden state. The final
-hidden state is optionally concatenated with global features and mapped to
-three logits.
+hidden state is optionally concatenated with global features and mapped to the
+task-defined number of logits.
 
 ## Neural CDE
 
@@ -60,6 +71,11 @@ thinning, and contiguous gaps. Every operation is rejected if it would violate
 the configured minimum observation count. Validation, test, and inference
 ignore augmentation even if an enabled config is supplied.
 
+Causal cutoff generation is separate from random truncation. It moves the
+effective observation endpoint into the past and removes every future row.
+Random truncation only changes history length relative to an existing endpoint
+and cannot substitute for early-detection prefixes.
+
 ## Release contents
 
 Training writes a new directory containing the checkpoint, preprocessing and
@@ -73,4 +89,3 @@ Use `microeden-compare` to extract these cohorts:
 - legacy microlensing → new variable;
 - new false microlensing;
 - new microlensing with at most 200 observed days.
-

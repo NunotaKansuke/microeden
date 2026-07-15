@@ -7,7 +7,7 @@ import json
 import os
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -67,10 +67,14 @@ class DatasetSnapshotWriter:
         root: str | Path,
         *,
         source: Mapping[str, Any] | None = None,
+        class_names: Sequence[str] = CLASS_NAMES,
         allow_existing_empty: bool = True,
     ) -> None:
         self.root = Path(root)
         self.source = _json_safe(source or {})
+        self.class_names = tuple(class_names)
+        if not self.class_names or len(set(self.class_names)) != len(self.class_names):
+            raise ValueError("class_names must be non-empty and unique")
         self.records: list[SnapshotRecord] = []
         self._object_ids: set[str] = set()
         if self.root.exists():
@@ -82,6 +86,10 @@ class DatasetSnapshotWriter:
     def add(self, example: LightCurveExample, *, source_label: str) -> SnapshotRecord:
         if example.label is None:
             raise ValueError(f"{example.object_id}: labelled snapshot requires a class label")
+        if int(example.label) not in range(len(self.class_names)):
+            raise ValueError(
+                f"{example.object_id}: label {example.label} is outside configured classes"
+            )
         times = np.asarray(example.times, dtype=np.float64)
         values = np.asarray(example.values, dtype=np.float64)
         errors = (
@@ -132,7 +140,7 @@ class DatasetSnapshotWriter:
             path=str(destination.relative_to(self.root)),
             sha256=checksum,
             label=int(example.label),
-            class_name=CLASS_NAMES[int(example.label)],
+            class_name=self.class_names[int(example.label)],
             source_label=str(source_label),
             observation_count=int(len(times)),
             time_start=float(np.nanmin(times)),
@@ -159,7 +167,7 @@ class DatasetSnapshotWriter:
         descriptor = {
             "schema_version": SNAPSHOT_SCHEMA_VERSION,
             "created_at_unix": time.time(),
-            "classes": list(CLASS_NAMES),
+            "classes": list(self.class_names),
             "record_count": len(self.records),
             "class_counts": dict(sorted(counts.items())),
             "manifest": manifest_path.name,
@@ -215,8 +223,9 @@ def write_snapshot(
     root: str | Path,
     *,
     source: Mapping[str, Any] | None = None,
+    class_names: Sequence[str] = CLASS_NAMES,
 ) -> Path:
-    writer = DatasetSnapshotWriter(root, source=source)
+    writer = DatasetSnapshotWriter(root, source=source, class_names=class_names)
     for example, source_label in examples:
         writer.add(example, source_label=source_label)
     return writer.finalize()
