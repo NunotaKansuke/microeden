@@ -1,4 +1,4 @@
-"""Export raw, labelled MicroFind light curves to an immutable MicroEden snapshot."""
+"""Export raw, labelled MicroFind light curves to an immutable microeden snapshot."""
 
 from __future__ import annotations
 

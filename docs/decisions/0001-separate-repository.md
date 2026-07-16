@@ -1,4 +1,4 @@
-# 0001: Keep MicroEden in a separate repository
+# 0001: Keep microeden in a separate repository
 
 - Status: accepted
 - Date: 2026-07-15
@@ -12,19 +12,19 @@ pipeline during initial development.
 
 ## Decision
 
-MicroEden is initialized as a sibling repository of MicroFind. No source files,
+microeden is initialized as a sibling repository of MicroFind. No source files,
 models, or datasets are moved during initialization.
 
-MicroFind remains responsible for operational orchestration. MicroEden will own
-reusable ML behavior and expose it through explicit APIs. A future integration
-will use a thin adapter and parity tests.
+MicroFind remains responsible for operational orchestration. microeden owns
+reusable ML behavior and exposes it through explicit APIs. Integration uses a
+thin external adapter and versioned classifier releases; microeden does not
+import the operational application.
 
 ## Consequences
 
 - The projects can have separate dependencies, CI, versions, and release cycles.
-- MicroEden cannot accidentally import MicroFind by relative filesystem layout.
+- microeden cannot accidentally import MicroFind by relative filesystem layout.
 - Shared behavior must be extracted intentionally rather than copied indefinitely.
 - Migration requires cross-repository compatibility tests and coordinated model
   release identifiers.
 - An artifact backend and licensing must be selected before public release.
-

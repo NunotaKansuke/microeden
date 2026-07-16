@@ -7,7 +7,7 @@ arrays. They remain useful for reproducing the legacy GP-plus-RNN model, but
 they cannot train the observed-only models because the original cadence and
 unobserved intervals are no longer distinguishable.
 
-MicroEden snapshots therefore preserve one compressed file per object with:
+microeden snapshots therefore preserve one compressed file per object with:
 
 - original observation times;
 - measured flux or magnitude;
@@ -29,7 +29,7 @@ opposite sides of that boundary must not be pooled.
 The first observed-only experiment uses the latest **manual** label event for
 each object strictly before `2026-07-01 00:00 Africa/Johannesburg`:
 
-| MicroFind label | MicroEden class |
+| MicroFind label | microeden class |
 | --- | --- |
 | `m`, `mm` | `microlensing` |
 | `v` | `variable_star` |
@@ -45,17 +45,24 @@ dataset contract and is not silently remapped by this experiment.
 
 ## Live capture
 
-MicroFind now archives the raw light curve asynchronously when the app applies a
-final label. Captures are written beneath:
+The MicroFind integration creates a durable capture job in the same database
+transaction as every human label. A dedicated worker writes the raw light
+curve and records its checksum, observation count, label event, classifier
+release, probabilities, and statistics. Captures are written beneath:
 
 ```text
 /prime02_1/AlertData/live/labeled_lightcurves/<source-label>/
 ```
 
-This protects new labels from later live-data cleanup. The application process
-must be restarted through its normal deployment procedure before this new code
-becomes active. Existing labels are exported from any still-available live
-arrays; missing objects are listed in `export_issues.json`.
+Cleanup cannot delete a labelled source curve until capture status is `done`.
+Failed captures are retried. If the extracted live array is already missing,
+the worker can stream the target object from its original compressed `diprod`
+file without reconstructing GP interpolation. Existing labels can be queued for
+the same process.
+
+These paths and job tables are MicroFind deployment details. The reusable
+microeden API consumes the resulting raw arrays or immutable snapshots and does
+not control the live service.
 
 ## Pre-July 2026 training snapshot
 

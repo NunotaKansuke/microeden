@@ -1,4 +1,4 @@
-"""Read-only adapter from MicroFind labels to MicroEden raw snapshots."""
+"""Read-only adapter from MicroFind labels to microeden raw snapshots."""
 
 from __future__ import annotations
 

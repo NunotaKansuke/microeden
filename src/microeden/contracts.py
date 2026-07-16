@@ -11,7 +11,7 @@ import numpy as np
 
 
 class MicrolensingClass(IntEnum):
-    """Stable class order used by every MicroEden classifier."""
+    """Stable class order used by every microeden classifier."""
 
     MICROLENSING = 0
     VARIABLE_STAR = 1

@@ -1,4 +1,4 @@
-"""Compare MicroEden predictions with the legacy GP plus RNN output."""
+"""Compare microeden predictions with the legacy GP plus RNN output."""
 
 from __future__ import annotations
 

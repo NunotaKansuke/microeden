@@ -1,4 +1,4 @@
-"""Load a MicroEden release and predict immutable light-curve snapshots."""
+"""Load a microeden release and predict immutable light-curve snapshots."""
 
 from __future__ import annotations
 

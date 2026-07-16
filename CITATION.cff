@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use microeden in scientific work, please cite this software and the relevant dataset/model release."
+title: "microeden"
+type: software
+authors:
+  - family-names: "Nunota"
+    given-names: "Kansuke"
+    email: "nunota@iral.ess.sci.osaka-u.ac.jp"
+version: "0.1.0a0"
+license: "BSD-3-Clause"
+repository-code: "https://github.com/NunotaKansuke/microeden"
+url: "https://github.com/NunotaKansuke/microeden"

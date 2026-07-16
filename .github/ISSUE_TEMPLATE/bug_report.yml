@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a reproducible software or contract problem
+title: "[bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Do not attach credentials or restricted survey data.
+  - type: input
+    id: version
+    attributes:
+      label: microeden version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: Use synthetic or redistribution-safe data.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Python, PyTorch, operating system, device, and installed extras.
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Scientific or operational impact

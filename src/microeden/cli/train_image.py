@@ -1,4 +1,4 @@
-"""Train a task-defined CNN from an immutable MicroEden image snapshot."""
+"""Train a task-defined CNN from an immutable microeden image snapshot."""
 
 from __future__ import annotations
 

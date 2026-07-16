@@ -1,4 +1,4 @@
-"""Run a MicroEden model release on a dataset snapshot."""
+"""Run a microeden model release on a dataset snapshot."""
 
 from __future__ import annotations
 

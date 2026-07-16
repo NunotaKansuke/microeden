@@ -55,6 +55,11 @@ class ClassifierArtifact:
     release: Path
     task_name: str
 
+    def load(self) -> TrainedClassifier:
+        """Load the trained classifier represented by this artifact."""
+
+        return load_classifier(self.root)
+
 
 @dataclass(frozen=True)
 class TrainedClassifier:
@@ -63,6 +68,12 @@ class TrainedClassifier:
     model_type: str
     task: TaskSpec
     release_dir: Path
+
+    @property
+    def class_names(self) -> tuple[str, ...]:
+        """Ordered class names corresponding to prediction probabilities."""
+
+        return self.task.class_names
 
     def predict(
         self,

@@ -1,6 +1,6 @@
 # Classifier toolkit
 
-MicroEden exposes the same build lifecycle for irregular light curves and
+microeden exposes the same build lifecycle for irregular light curves and
 images:
 
 ```text
@@ -88,7 +88,7 @@ cnn = toolkit.fit_images(images, image_task, "artifacts/my-cnn")
 ```
 
 Images may be `[H,W]`, `[C,H,W]`, or `[H,W,C]`, but every example in a
-snapshot must have the same canonical shape. MicroEden never silently resizes
+snapshot must have the same canonical shape. microeden never silently resizes
 an image. The default normalization is per-channel median/MAD with clipping at
 12 robust standard deviations. D4 rotations/reflections are training-only and
 require square images.

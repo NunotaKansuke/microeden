@@ -1,6 +1,6 @@
 # Architecture direction
 
-MicroEden is a reusable ML library. MicroFind is its first compatibility target,
+microeden is a reusable ML library. MicroFind is its first compatibility target,
 not its internal architecture.
 
 ## Boundary
@@ -10,7 +10,7 @@ MicroFind or another survey system
         |
         | telescope-specific adapter
         v
-  MicroEden contracts
+  microeden contracts
         |
         +-- preprocessing
         +-- models
@@ -55,8 +55,8 @@ For each component migrated from MicroFind:
 1. Record representative sanitized inputs and legacy outputs.
 2. Define the contract, including shapes, units, missing-value behavior, class
    order, preprocessing version, and score direction.
-3. Implement the component in MicroEden with unit tests.
-4. Compare MicroEden and legacy output on frozen fixtures.
+3. Implement the component in microeden with unit tests.
+4. Compare microeden and legacy output on frozen fixtures.
 5. Integrate through a thin MicroFind adapter only after parity is demonstrated.
 
 No operational file should be moved merely to make this package appear

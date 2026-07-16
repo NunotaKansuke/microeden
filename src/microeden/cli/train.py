@@ -1,4 +1,4 @@
-"""Train a MicroEden classifier and write an immutable model-release bundle."""
+"""Train a microeden classifier and write an immutable model-release bundle."""
 
 from __future__ import annotations
 
