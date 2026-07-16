@@ -27,16 +27,21 @@ class IrregularBatch:
     band_ids: torch.Tensor
     metadata: tuple[dict, ...]
 
-    def to(self, device: torch.device | str) -> IrregularBatch:
+    def to(
+        self, device: torch.device | str, *, non_blocking: bool = False
+    ) -> IrregularBatch:
         return IrregularBatch(
-            observations=self.observations.to(device),
-            lengths=self.lengths.to(device),
-            padding_mask=self.padding_mask.to(device),
-            labels=self.labels.to(device),
-            global_features=self.global_features.to(device),
+            observations=self.observations.to(device, non_blocking=non_blocking),
+            lengths=self.lengths.to(device, non_blocking=non_blocking),
+            padding_mask=self.padding_mask.to(device, non_blocking=non_blocking),
+            labels=self.labels.to(device, non_blocking=non_blocking),
+            global_features=self.global_features.to(device, non_blocking=non_blocking),
             object_ids=self.object_ids,
-            observation_times=tuple(value.to(device) for value in self.observation_times),
-            band_ids=self.band_ids.to(device),
+            observation_times=tuple(
+                value.to(device, non_blocking=non_blocking)
+                for value in self.observation_times
+            ),
+            band_ids=self.band_ids.to(device, non_blocking=non_blocking),
             metadata=self.metadata,
         )
 

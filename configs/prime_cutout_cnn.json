@@ -1,0 +1,25 @@
+{
+  "model": {
+    "input_channels": 1,
+    "base_channels": 32,
+    "num_classes": 2,
+    "dropout": 0.2
+  },
+  "normalization": {
+    "clip_sigma": 12.0,
+    "epsilon": 1e-6,
+    "per_channel": true
+  },
+  "augment_classes": ["non_garbage_image"],
+  "seed": 20260715,
+  "epochs": 30,
+  "batch_size": 128,
+  "learning_rate": 0.001,
+  "weight_decay": 0.0001,
+  "patience": 6,
+  "train_fraction": 0.7,
+  "validation_fraction": 0.15,
+  "num_workers": 0,
+  "device": "auto",
+  "mixed_precision": true
+}

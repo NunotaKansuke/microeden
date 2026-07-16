@@ -41,6 +41,7 @@ periodic = [
 microeden-export-microfind = "microeden.cli.export_microfind:main"
 microeden-build-causal-views = "microeden.cli.build_causal_views:main"
 microeden-train = "microeden.cli.train:main"
+microeden-train-image = "microeden.cli.train_image:main"
 microeden-predict = "microeden.cli.predict:main"
 microeden-compare = "microeden.cli.compare:main"
 

@@ -36,6 +36,9 @@ adapter or application responsibilities.
 - `preprocessing.py`: deterministic transformations shared by training and
   inference.
 - `models/`: irregular GRU, Neural CDE, and cadence-only classifiers.
+- `toolkit.py`: high-level labelled-data-to-classifier API for both modalities.
+- `image.py`, `image_snapshot.py`, `image_training.py`: generic image contracts,
+  immutable storage, PRIME-compatible CNN preprocessing, and releases.
 - `data.py`: variable-length datasets, masks, and collation.
 - `snapshot.py`: immutable raw-observation datasets and checksums.
 - `training.py`: split manifests, optimization, evaluation, and model releases.

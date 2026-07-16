@@ -1,0 +1,14 @@
+{
+  "name": "prime_cutout_quality_v1",
+  "groups": [
+    {
+      "name": "non_garbage_image",
+      "source_labels": ["m", "mm", "v", "o"]
+    },
+    {
+      "name": "garbage_image",
+      "source_labels": ["g"]
+    }
+  ],
+  "probability_aggregates": {}
+}

@@ -45,6 +45,15 @@ def test_task_spec_rejects_overlapping_source_labels():
         )
 
 
+def test_task_spec_rejects_aggregate_name_that_overwrites_a_class():
+    with pytest.raises(ValueError, match="conflicts"):
+        TaskSpec(
+            name="bad-aggregate",
+            groups=(ClassificationGroup("signal", ("s",)),),
+            probability_aggregates={"signal": ("signal",)},
+        )
+
+
 def test_task_spec_round_trips_through_json(tmp_path):
     path = tmp_path / "task.json"
     path.write_text(__import__("json").dumps(PRIME_JOINT_PHASE_TASK.as_dict()))

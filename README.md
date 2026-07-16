@@ -10,10 +10,12 @@ and service management remain outside this repository.
 
 ## Status
 
-MicroEden is in alpha development. It implements observed-only variable-length
-data handling, an irregular-time GRU, a Neural CDE, a cadence-only diagnostic,
-training snapshots, model releases, and legacy-comparison reports. No model has
-yet passed scientific acceptance gates or replaced the current MicroFind model.
+MicroEden is in alpha development. It implements a task-defined classifier
+builder for observed-only light curves and image cutouts, an irregular-time
+GRU, a Neural CDE, a compact CNN, a cadence-only diagnostic, immutable training
+snapshots, portable model releases, and legacy-comparison reports. No new
+light-curve model has yet passed scientific acceptance gates or replaced the
+current MicroFind model.
 
 ## Intended scope
 
@@ -55,6 +57,32 @@ docs/                architecture and decisions
 The current implementation never creates a 700-day regular grid. Every model
 receives only real observation rows within the configured window.
 
+## High-level Python API
+
+```python
+from microeden import LabeledImage, LabeledLightCurve, MicroEdenToolkit
+from microeden.tasks import ClassificationGroup, TaskSpec
+
+task = TaskSpec(
+    name="three_class",
+    groups=(
+        ClassificationGroup("microlensing", ("m", "mm")),
+        ClassificationGroup("variable", ("v",)),
+        ClassificationGroup("other", ("g",)),
+    ),
+)
+
+toolkit = MicroEdenToolkit(device="auto")
+gru = toolkit.fit_light_curves(curves, task, "artifacts/gru", model="gru")
+cde = toolkit.fit_light_curves(curves, task, "artifacts/cde", model="neural_cde")
+cnn = toolkit.fit_images(images, image_task, "artifacts/cnn")
+```
+
+The builder validates labels and shapes, creates a checksummed dataset, keeps
+parent groups on one side of the split, balances class loss, trains with early
+stopping, and writes a reloadable classifier artifact. See the
+[classifier toolkit guide](docs/TOOLKIT.md).
+
 ## Development
 
 Create a virtual environment, then install the package in editable mode with
@@ -83,6 +111,15 @@ microeden-train \
 Train the Neural CDE by replacing the config with `configs/neural_cde.json`.
 The linear control path is the default. See [dataset storage](docs/DATASETS.md)
 and [model behavior](docs/MODELS.md) before using real data.
+
+Train a prebuilt image snapshot with:
+
+```bash
+microeden-train-image \
+  artifacts/datasets/images-v1 \
+  artifacts/models/cnn-v1 \
+  --config configs/prime_cutout_cnn.json
+```
 
 ## Model and data artifacts
 

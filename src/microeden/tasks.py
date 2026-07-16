@@ -32,6 +32,8 @@ class TaskSpec:
         if len(set(labels)) != len(labels):
             raise ValueError("a source label may belong to only one group")
         for aggregate, members in self.probability_aggregates.items():
+            if aggregate in names:
+                raise ValueError(f"aggregate {aggregate} conflicts with a task class")
             unknown = set(members) - set(names)
             if unknown:
                 raise ValueError(f"aggregate {aggregate} has unknown classes: {sorted(unknown)}")
@@ -64,6 +66,17 @@ class TaskSpec:
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def add_probability_aggregates(
+        self, records: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        for record in records:
+            probabilities = np.asarray(
+                [float(record[f"probability_{name}"]) for name in self.class_names]
+            )
+            for name, value in self.aggregate_probabilities(probabilities).items():
+                record[f"probability_{name}"] = float(value)
+        return records
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> TaskSpec:
@@ -107,4 +120,12 @@ PRIME_JOINT_PHASE_TASK = TaskSpec(
     probability_aggregates={
         "microlensing": ("microlensing_rising", "microlensing_post_peak")
     },
+)
+
+PRIME_CUTOUT_QUALITY_TASK = TaskSpec(
+    name="prime_cutout_quality_v1",
+    groups=(
+        ClassificationGroup("non_garbage_image", ("m", "mm", "v", "o")),
+        ClassificationGroup("garbage_image", ("g",)),
+    ),
 )

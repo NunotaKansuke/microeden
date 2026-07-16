@@ -21,6 +21,7 @@ from torch.utils.data import DataLoader
 from .augmentation import AugmentationConfig
 from .contracts import CLASS_NAMES, LightCurveExample, PreprocessingConfig
 from .data import IrregularLightCurveDataset, collate_irregular_batch
+from .device import resolve_device
 from .evaluation import (
     batch_prediction_records,
     classification_metrics,
@@ -30,6 +31,7 @@ from .evaluation import (
 from .models import create_model
 from .preprocessing import IrregularSequencePreprocessor
 from .snapshot import DatasetSnapshot, sha256_file
+from .splitting import stratified_group_split_indices
 
 MODEL_RELEASE_SCHEMA = "microeden.model-release.v1"
 
@@ -73,48 +75,17 @@ def stratified_split_indices(
     seed: int,
     class_names: Sequence[str] = CLASS_NAMES,
 ) -> dict[str, list[int]]:
-    class_names = tuple(class_names)
-    if train_fraction <= 0 or validation_fraction <= 0:
-        raise ValueError("train and validation fractions must be positive")
-    if train_fraction + validation_fraction >= 1:
-        raise ValueError("train + validation fractions must be below one")
-    grouped: dict[str, list[int]] = {}
-    for index, example in enumerate(examples):
+    for example in examples:
         if example.label is None:
             raise ValueError(f"unlabelled training example: {example.object_id}")
-        group_id = str(example.metadata.get("group_id", example.object_id))
-        grouped.setdefault(group_id, []).append(index)
-    by_label: dict[int, list[tuple[str, list[int]]]] = {
-        index: [] for index in range(len(class_names))
-    }
-    for group_id, indices in grouped.items():
-        labels = {int(examples[index].label) for index in indices}
-        if len(labels) != 1:
-            raise ValueError(f"group has conflicting class labels: {group_id}")
-        by_label[labels.pop()].append((group_id, indices))
-    rng = np.random.default_rng(seed)
-    result = {"train": [], "validation": [], "test": []}
-    for label, groups in by_label.items():
-        if len(groups) < 3:
-            raise ValueError(f"class {class_names[label]} requires at least 3 groups")
-        shuffled = [groups[index] for index in rng.permutation(len(groups))]
-        validation_count = max(1, int(round(len(groups) * validation_fraction)))
-        test_fraction = 1.0 - train_fraction - validation_fraction
-        test_count = max(1, int(round(len(groups) * test_fraction)))
-        if validation_count + test_count >= len(groups):
-            validation_count = test_count = 1
-        train_count = len(groups) - validation_count - test_count
-        group_splits = {
-            "train": shuffled[:train_count],
-            "validation": shuffled[train_count : train_count + validation_count],
-            "test": shuffled[train_count + validation_count :],
-        }
-        for split, selected_groups in group_splits.items():
-            for _, indices in selected_groups:
-                result[split].extend(indices)
-    for values in result.values():
-        values.sort(key=lambda index: examples[index].object_id)
-    return result
+    return stratified_group_split_indices(
+        [int(example.label) for example in examples],
+        [str(example.metadata.get("group_id", example.object_id)) for example in examples],
+        class_names=class_names,
+        train_fraction=train_fraction,
+        validation_fraction=validation_fraction,
+        seed=seed,
+    )
 
 
 def _loader(
@@ -123,6 +94,7 @@ def _loader(
     preprocessor: IrregularSequencePreprocessor,
     split: str,
     config: TrainingConfig,
+    pin_memory: bool = False,
 ) -> tuple[IrregularLightCurveDataset, DataLoader]:
     selected = [examples[index] for index in indices]
     augmentation = AugmentationConfig(**dict(config.augmentation))
@@ -141,6 +113,8 @@ def _loader(
         num_workers=config.num_workers,
         collate_fn=collate_irregular_batch,
         generator=generator,
+        pin_memory=pin_memory,
+        persistent_workers=config.num_workers > 0,
     )
     return dataset, loader
 
@@ -169,6 +143,8 @@ def evaluate_model(
     loader: DataLoader,
     device: torch.device,
     class_names: Sequence[str] = CLASS_NAMES,
+    *,
+    non_blocking: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     model.eval()
     labels: list[int] = []
@@ -176,7 +152,7 @@ def evaluate_model(
     records: list[dict[str, Any]] = []
     with torch.no_grad():
         for batch in loader:
-            batch = batch.to(device)
+            batch = batch.to(device, non_blocking=non_blocking)
             logits = model(batch)
             probabilities.extend(torch.softmax(logits, dim=-1).cpu().numpy())
             labels.extend(batch.labels.cpu().tolist())
@@ -229,17 +205,26 @@ def train_release(
 
     preprocessing_config = PreprocessingConfig(**dict(config.preprocessing))
     preprocessor = IrregularSequencePreprocessor(preprocessing_config)
+    device_info = resolve_device(config.device)
+    device = device_info.resolved
     train_dataset, train_loader = _loader(
-        examples, splits["train"], preprocessor, "train", config
+        examples, splits["train"], preprocessor, "train", config, device_info.pin_memory
     )
     _, validation_loader = _loader(
-        examples, splits["validation"], preprocessor, "validation", config
+        examples,
+        splits["validation"],
+        preprocessor,
+        "validation",
+        config,
+        device_info.pin_memory,
     )
-    _, test_loader = _loader(examples, splits["test"], preprocessor, "test", config)
-
-    device = torch.device(
-        "cuda" if config.device == "auto" and torch.cuda.is_available() else
-        "cpu" if config.device == "auto" else config.device
+    _, test_loader = _loader(
+        examples,
+        splits["test"],
+        preprocessor,
+        "test",
+        config,
+        device_info.pin_memory,
     )
     model_config = dict(config.model)
     configured_classes = int(model_config.setdefault("num_classes", len(class_names)))
@@ -265,7 +250,7 @@ def train_release(
         loss_sum = 0.0
         count = 0
         for batch in train_loader:
-            batch = batch.to(device)
+            batch = batch.to(device, non_blocking=device_info.pin_memory)
             optimizer.zero_grad(set_to_none=True)
             logits = model(batch)
             per_view_loss = criterion(logits, batch.labels)
@@ -281,7 +266,11 @@ def train_release(
             loss_sum += float(loss.item()) * len(batch.labels)
             count += len(batch.labels)
         validation_metrics, _ = evaluate_model(
-            model, validation_loader, device, class_names
+            model,
+            validation_loader,
+            device,
+            class_names,
+            non_blocking=device_info.pin_memory,
         )
         result = {
             "epoch": epoch,
@@ -307,9 +296,19 @@ def train_release(
     model.load_state_dict(best_state)
     model.to(device)
     validation_metrics, validation_records = evaluate_model(
-        model, validation_loader, device, class_names
+        model,
+        validation_loader,
+        device,
+        class_names,
+        non_blocking=device_info.pin_memory,
     )
-    test_metrics, test_records = evaluate_model(model, test_loader, device, class_names)
+    test_metrics, test_records = evaluate_model(
+        model,
+        test_loader,
+        device,
+        class_names,
+        non_blocking=device_info.pin_memory,
+    )
     write_prediction_csv(validation_records, output_dir / "validation_predictions.csv")
     write_prediction_csv(test_records, output_dir / "test_predictions.csv")
 
@@ -363,6 +362,8 @@ def train_release(
         "numpy": np.__version__,
         "torch": torch.__version__,
         "device": str(device),
+        "device_name": device_info.name,
+        "accelerator": device_info.accelerator,
     }
     (output_dir / "environment.json").write_text(
         json.dumps(environment, indent=2, sort_keys=True) + "\n", encoding="utf-8"
