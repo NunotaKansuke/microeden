@@ -9,7 +9,7 @@ semantic versioning.
 ### Added
 
 - Stable alpha imports from the top-level `microeden` package.
-- Observed-only GRU and Neural CDE light-curve classifiers.
+- Observed-only GRU light-curve classifier.
 - Task-defined image classifier workflow.
 - Checksummed snapshots, parent-group splitting, causal-prefix views, and
   portable model releases.

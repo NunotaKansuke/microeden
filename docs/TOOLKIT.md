@@ -31,7 +31,7 @@ task = TaskSpec(
 ```
 
 The number and names of groups are carried by the dataset, model, checkpoint,
-prediction records, and metrics. They are not fixed by the GRU, CDE, or CNN.
+prediction records, and metrics. They are not fixed by the GRU or CNN.
 
 An optional aggregate can combine model outputs. For a joint phase task:
 
@@ -63,12 +63,10 @@ curves = [
 
 toolkit = MicroEdenToolkit(device="auto", seed=20260715)
 gru = toolkit.fit_light_curves(curves, task, "artifacts/my-gru", model="gru")
-cde = toolkit.fit_light_curves(curves, task, "artifacts/my-cde", model="neural_cde")
 ```
 
-Both models receive only observed points. They use the same input validation,
-group split, class weighting, release format, and inference records. Neural CDE
-requires the `cde` optional dependency.
+The GRU receives only observed points and uses the same input validation, group
+split, class weighting, release format, and inference records as other models.
 
 ## Train from labelled images
 
@@ -130,9 +128,6 @@ device.
 - CUDA uses pinned input memory. Image CNN training also uses automatic mixed
   precision.
 - GRU benefits substantially from CUDA for large datasets.
-- Neural CDE can use CUDA, but its current per-object integration loop limits
-  accelerator utilization. Mixed precision is intentionally disabled for CDE
-  to protect ODE solver stability.
 - Checkpoints store CPU tensors for portability and can be loaded on a different
   backend from the one used for training.
 

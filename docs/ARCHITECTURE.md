@@ -35,7 +35,7 @@ adapter or application responsibilities.
   routing gate.
 - `preprocessing.py`: deterministic transformations shared by training and
   inference.
-- `models/`: irregular GRU, Neural CDE, and cadence-only classifiers.
+- `models/`: irregular GRU and cadence-only classifiers.
 - `toolkit.py`: high-level labelled-data-to-classifier API for both modalities.
 - `image.py`, `image_snapshot.py`, `image_training.py`: generic image contracts,
   immutable storage, PRIME-compatible CNN preprocessing, and releases.
@@ -84,12 +84,5 @@ train the human object label while masking only phase loss.
 ## Implemented first vertical slice
 
 The first new vertical slice targets light-curve classification rather than the
-already useful cutout CNN. It contains a packed irregular-time GRU baseline and
-a Neural CDE. This separates the benefit of removing GP extrapolation from the
-benefit of continuous-time encoding.
-
-The Neural CDE follows the observed-path encoding idea described in
-[CausticFlow](https://arxiv.org/abs/2607.04955), but does not include its
-normalizing flow, physical parameter inference, Neural RDE, or log-signature
-compression. Control construction follows the
-[torchcde interface](https://github.com/patrick-kidger/torchcde).
+already useful cutout CNN. It contains a packed irregular-time GRU, which keeps
+observed timing as input features without inventing measurements between visits.

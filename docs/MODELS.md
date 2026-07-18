@@ -52,18 +52,6 @@ same periodicity output can instead be passed as global model features.
 hidden state is optionally concatenated with global features and mapped to the
 task-defined number of logits.
 
-## Neural CDE
-
-`NeuralCDEClassifier` builds one control per object and integrates exactly from
-that control's first knot to its last knot. This simple per-object execution is
-semantically safe for variable lengths; length bucketing is a later performance
-optimization.
-
-Linear interpolation plus fixed-step RK4 is the default. Cubic Hermite with
-backward differences is selectable. Both are restricted to the supplied
-observations. Linear is preferred initially to avoid cubic curvature across
-large seasonal gaps.
-
 ## Augmentation
 
 Only the training split can apply random truncation, point dropout, cadence

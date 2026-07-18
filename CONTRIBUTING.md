@@ -10,7 +10,7 @@ git clone https://github.com/NunotaKansuke/microeden.git
 cd microeden
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev,train,cde,periodic]'
+python -m pip install -e '.[dev,train,periodic]'
 ```
 
 Before submitting a change:

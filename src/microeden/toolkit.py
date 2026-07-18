@@ -21,7 +21,7 @@ from .snapshot import DatasetSnapshotWriter
 from .tasks import TaskSpec
 from .training import TrainingConfig, train_release
 
-LightCurveModel = Literal["gru", "neural_cde"]
+LightCurveModel = Literal["gru"]
 
 
 @dataclass(frozen=True)
@@ -150,22 +150,6 @@ def default_light_curve_training_config(
             "num_classes": num_classes,
             "global_feature_channels": 9,
             "use_global_features": True,
-        }
-    elif model_type == "neural_cde":
-        hidden = 64 if device_info.accelerator else 32
-        batch_size = 32 if device_info.resolved.type == "cuda" else 8
-        model = {
-            "input_channels": 5,
-            "hidden_channels": hidden,
-            "vector_field_hidden_channels": hidden,
-            "num_classes": num_classes,
-            "global_feature_channels": 9,
-            "use_global_features": True,
-            "interpolation": "linear",
-            "solver": "rk4",
-            "step_size": 1.0,
-            "adjoint": False,
-            "dropout": 0.2,
         }
     else:
         raise ValueError(f"unsupported light-curve model: {model_type}")

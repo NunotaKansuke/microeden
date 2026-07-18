@@ -14,7 +14,7 @@ process as model input.
 - immutable, checksummed light-curve and image snapshots;
 - parent-group train/validation/test splits that prevent related objects from
   crossing evaluation boundaries;
-- an observed-only GRU and Neural CDE for irregular time series;
+- an observed-only GRU for irregular time series;
 - a compact task-defined CNN for image cutouts;
 - cadence and Lomb--Scargle periodicity features computed only from observed
   samples;
@@ -32,10 +32,10 @@ The package version is `0.1.0a0`. APIs explicitly exported from
 `microeden.__all__` are the supported alpha API; other modules remain
 provisional until the first stable release.
 
-The observed-only GRU has completed a fixed historical evaluation. Neural CDE
-evaluation is in progress. Results describe the documented dataset and do not
-by themselves establish performance for another survey or live class
-prevalence. See [the experiment record](docs/experiments/pre-2026-07-v1.md).
+The observed-only GRU has completed a fixed historical evaluation. Results
+describe the documented dataset and do not by themselves establish performance
+for another survey or live class prevalence. See [the experiment
+record](docs/experiments/pre-2026-07-v1.md).
 
 ## Installation
 
@@ -45,14 +45,14 @@ Create a virtual environment and install the core package:
 python -m pip install -e .
 ```
 
-Install the extras needed for development and all current model families:
+Install the extras needed for development and training:
 
 ```bash
-python -m pip install -e '.[dev,train,cde,periodic]'
+python -m pip install -e '.[dev,train,periodic]'
 ```
 
-Python 3.10 or newer and PyTorch 2.2 or newer are required. Neural CDE support
-uses the optional `torchcde` dependency; periodicity features use `astropy`.
+Python 3.10 or newer and PyTorch 2.2 or newer are required. Periodicity
+features use `astropy`.
 
 ## Python API
 

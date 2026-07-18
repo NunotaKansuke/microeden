@@ -122,14 +122,8 @@ def test_toolkit_trains_light_curve_gru_from_source_labels(tmp_path):
     assert (artifact.root / "dataset" / "dataset.json").exists()
 
 
-def test_auto_config_supports_gru_and_neural_cde_on_cpu():
+def test_auto_config_supports_gru_on_cpu():
     gru = default_light_curve_training_config("gru", num_classes=5, device="cpu")
-    cde = default_light_curve_training_config(
-        "neural_cde", num_classes=5, device="cpu"
-    )
 
     assert gru.model["num_classes"] == 5
     assert gru.model["hidden_channels"] == 64
-    assert cde.model["num_classes"] == 5
-    assert cde.model["hidden_channels"] == 32
-    assert cde.model["interpolation"] == "linear"
